@@ -6,10 +6,8 @@ const isDev = process.env.NODE_ENV === "development";
   Chat models, one per backend per environment, selected in this single table.
   The flow model must be vision-capable (the intake uploads photos as
   multimodal file parts) AND tool-capable (the pipeline agent is tool-driven).
-  The CAVI gateway is probed empirically: natai/glm is text-only and most
-  other natai models describe images wrongly — natai/glm-flash reads a test
-  image correctly and emits native tool_calls, so it serves both backends in
-  dev. Production routes through OpenRouter instead.
+  Dev runs both backends on GLM-5.3-Flash-high. Production routes through
+  OpenRouter: Gemini Flash for flow, GPT-6.1 Sol for Forge.
 */
 const CHAT_MODELS = isDev
   ? { flow: "GLM-5.3-Flash-high", forge: "GLM-5.3-Flash-high" }
@@ -18,6 +16,5 @@ const CHAT_MODELS = isDev
 export const FLOW_MODEL = CHAT_MODELS.flow;
 export const FORGE_MODEL = CHAT_MODELS.forge;
 
-// Reasoning effort pinned on Forge chat requests. kimi-k3 advertises
-// max/high/low — medium would be silently dropped by Forge's effort validator.
+// Reasoning effort sent with every Forge chat request.
 export const FORGE_REASONING_EFFORT = "low";

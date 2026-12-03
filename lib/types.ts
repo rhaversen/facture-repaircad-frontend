@@ -90,14 +90,29 @@ export type Guide =
     };
 
 /** The design's model: the latest revision that output one, kept while
-    later revisions output none. */
-export interface GeometrySummary {
+    later revisions output none. While the model is not made yet, the
+    summary is its revision alone. */
+export type GeometrySummary = { revision: string } | BuiltGeometry;
+
+/** The summary of a model that is made. */
+export interface BuiltGeometry {
   /** The revision the model was built from (compiler, source and values);
       its GLB is GET /designs/:id/revisions/:revision/model.glb. */
   revision: string;
-  guides?: Guide[];
+  /** The GLB's size before the server's gzip compression. */
+  bytes: number;
+  parts: number;
+  triangles: number;
+  /** Bounds in mm, Z up. */
+  min: [number, number, number];
+  max: [number, number, number];
+  guides: Guide[];
+  /** The build's report withheld nothing. */
   ok: boolean;
+  /** Report entries that withheld geometry. */
   errors: number;
+  /** ISO timestamp of when the build produced this geometry. */
+  builtAt: string;
 }
 
 /** GET /designs/:id */

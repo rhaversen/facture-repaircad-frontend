@@ -1,11 +1,11 @@
 import { renderHook, waitFor } from "@testing-library/react";
 import { AxiosError, AxiosHeaders } from "axios";
 import type { Group } from "three";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useDesign } from "@/hooks/useDesign";
 import type { StreamEvent } from "@/lib/forge";
-import type { Design } from "@/lib/types";
+import type { BuiltGeometry, Design, Guide } from "@/lib/types";
 
 /* Forge as far as the hook asks it: the design, its stream and its models.
    A read at a revision that answers 410 finds the design gone on its
@@ -59,19 +59,62 @@ const gone = (): AxiosError => {
 
 const design = (revision: string): Design => ({ _id: "d1", revision, parameters: [], geometry: { revision } });
 
+const end = { world: [0, 0, 0] as [number, number, number], part: null };
+const guides: Guide[] = [{ kind: "distance", param: "width", from: end, to: end, measured: 40 }];
+const built = (revision: string): BuiltGeometry => ({
+  revision,
+  bytes: 8,
+  parts: 1,
+  triangles: 12,
+  min: [0, 0, 0],
+  max: [40, 40, 10],
+  guides,
+  ok: true,
+  errors: 0,
+  builtAt: "2026-12-04T00:00:00.000Z",
+});
+
+const showsGlb = (scene: Group) =>
+  loadGlb.mockImplementation(async (_id: string, _revision: string, fetch: () => Promise<ArrayBuffer | null>) =>
+    (await fetch()) === null ? null : scene,
+  );
+
 describe("useDesign", () => {
+  beforeEach(() => vi.resetAllMocks());
+
   it("shows a revision again once a 410's re-read found the design gone", async () => {
     getDesign.mockResolvedValue(design("r1"));
     fetchModel.mockRejectedValueOnce(gone()).mockResolvedValue(new ArrayBuffer(8));
     const scene = {} as Group;
-    loadGlb.mockImplementation(async (_id: string, _revision: string, fetch: () => Promise<ArrayBuffer | null>) =>
-      (await fetch()) === null ? null : scene,
-    );
+    showsGlb(scene);
     const { result, unmount } = renderHook(() => useDesign("d1"));
     await waitFor(() => expect(fetchModel).toHaveBeenCalledTimes(1));
     frames.push({ type: "geometry", geometry: { revision: "r1" } });
     await waitFor(() => expect(result.current.model).toBe(scene));
     expect(fetchModel).toHaveBeenCalledTimes(2);
+    unmount();
+  });
+
+  it("reads the guides once the model of a summary naming its revision alone is loaded", async () => {
+    getDesign.mockResolvedValueOnce(design("r2")).mockResolvedValue({ ...design("r2"), geometry: built("r2") });
+    fetchModel.mockResolvedValue(new ArrayBuffer(8));
+    const scene = {} as Group;
+    showsGlb(scene);
+    const { result, unmount } = renderHook(() => useDesign("d1"));
+    await waitFor(() => expect(result.current.guides).toEqual(guides));
+    expect(result.current.model).toBe(scene);
+    unmount();
+  });
+
+  it("reads no guides for a summary naming its revision alone whose revision outputs no model", async () => {
+    getDesign.mockResolvedValue(design("r3"));
+    fetchModel.mockResolvedValue(null);
+    showsGlb({} as Group);
+    const { result, unmount } = renderHook(() => useDesign("d1"));
+    await waitFor(() => expect(loadGlb).toHaveBeenCalledTimes(1));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(getDesign).toHaveBeenCalledTimes(1);
+    expect(result.current.model).toBeNull();
     unmount();
   });
 });

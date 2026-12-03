@@ -14,9 +14,12 @@ import {
   setParameters,
 } from "@/lib/forge";
 import { loadGlb } from "@/lib/glb";
-import type { Design, GeometrySummary, Guide, Parameter } from "@/lib/types";
+import type { BuiltGeometry, Design, GeometrySummary, Guide, Parameter } from "@/lib/types";
 
 const RECONNECT_MS = 3000;
+
+/** Whether a summary is of a made model, not of its revision alone. */
+const isBuilt = (summary: GeometrySummary): summary is BuiltGeometry => "bytes" in summary;
 
 /*
   One Forge design, live. The design's stream is the single source of change:
@@ -59,6 +62,12 @@ export function useDesign(designId: string) {
         // null scene: the revision outputs no model.
         if (signal.aborted || shownRevision.current !== revision) return;
         setModel(scene);
+        if (scene === null || isBuilt(named)) return;
+        // The summary named the revision alone: its model, made now that it
+        // was loaded, gives the design's summary its guides.
+        const made = (await getDesign(designId))?.geometry ?? null;
+        if (signal.aborted || shownRevision.current !== revision) return;
+        if (made !== null && made.revision === revision) setDesign((d) => (d ? { ...d, geometry: made } : d));
       };
       try {
         // The summary's revision first; when the design moved on since it
@@ -171,7 +180,8 @@ export function useDesign(designId: string) {
     }
   }, [designId]);
 
-  const guides: Guide[] = design?.geometry?.guides ?? [];
+  const summary = design?.geometry ?? null;
+  const guides: Guide[] = summary !== null && isBuilt(summary) ? summary.guides : [];
   const parameters: Parameter[] = (design?.parameters ?? []).filter((p) => p.min !== p.max);
   return { design, missing, running, turnsDone, model, guides, parameters, applying, error, applyParameters, send };
 }

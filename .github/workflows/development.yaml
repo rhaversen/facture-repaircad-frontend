@@ -8,5 +8,5 @@ jobs:
     test:
         uses: rhaversen/.github/.github/workflows/development-frontend.yml@main
         with:
-            node_version: "lts/*"
+            node_version: "26"
             run_tests: true

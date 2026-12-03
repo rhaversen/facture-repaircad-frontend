@@ -10,7 +10,7 @@ jobs:
         with:
             project_name: "FactureRepairCADFrontend"
             dockerhub_image_name: "facture-repaircad-frontend"
-            node_version: "lts/*"
+            node_version: "26"
         secrets:
             DOCKER_USERNAME: ${{ secrets.DOCKER_USERNAME }}
             DOCKER_PASSWORD: ${{ secrets.DOCKER_PASSWORD }}

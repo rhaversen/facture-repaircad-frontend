@@ -107,7 +107,8 @@ export interface StepContext {
   images: { view: string; jpeg: string }[];
 }
 
-/* Built fresh by the server on every request, never stored. */
+/* The current revision's step context: from the outputs the server stores of
+   that revision, compiled only when it holds none yet. */
 export async function fetchStepContext(designId: string): Promise<StepContext> {
   const res = await forgeApi.get(`/designs/${designId}/step-context`, { params: { images: true } });
   return { text: res.data.text ?? "", images: res.data.images ?? [] };

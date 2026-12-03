@@ -6,22 +6,26 @@ import type { Group } from "three";
 import {
   designStream,
   errorText,
-  fetchGeometry,
+  fetchModel,
   getDesign,
   parameterMisfits,
   sendDesignMessage,
   setParameters,
+  type ModelFetch,
 } from "@/lib/forge";
 import { loadGlb } from "@/lib/glb";
 import type { Design, GeometrySummary, Guide, Parameter } from "@/lib/types";
 
 const RECONNECT_MS = 3000;
+/** How often a model fetch answering 410 (the design moved on) re-reads the
+    design before giving up. */
+const GONE_RETRIES = 3;
 
 /*
   One Forge design, live. The design's stream is the single source of change:
   agent turns and parameter rebuilds both arrive on it, so this hook only ever
-  reacts to it (plus one GET on connect). The model follows the stored
-  geometry revision.
+  reacts to it (plus one GET on connect). The model follows the revision the
+  backend names (geometry.revision), fetched from that revision's URL.
 */
 export function useDesign(designId: string) {
   const [design, setDesign] = useState<Design | null>(null);
@@ -40,20 +44,37 @@ export function useDesign(designId: string) {
     const { signal } = controller;
 
     async function showGeometry(geometry: GeometrySummary | null) {
-      if (geometry === null || geometry.revision === shownRevision.current) return;
-      shownRevision.current = geometry.revision;
-      try {
-        const scene = await loadGlb(designId, geometry.revision, async () => {
-          const glb = await fetchGeometry(designId);
-          if (glb === null) throw new Error("The design has no stored model.");
-          return glb;
-        });
-        // A newer revision may have started loading meanwhile; it wins.
-        if (!signal.aborted && shownRevision.current === geometry.revision) setModel(scene);
-      } catch (err) {
-        // Let the next sync retry this revision.
-        if (shownRevision.current === geometry.revision) shownRevision.current = null;
-        throw err;
+      for (let gone = 0; geometry !== null && geometry.revision !== shownRevision.current; gone++) {
+        const revision = geometry.revision;
+        shownRevision.current = revision;
+        try {
+          let status = "ok" as ModelFetch["status"];
+          const scene = await loadGlb(designId, revision, async () => {
+            const answer = await fetchModel(designId, revision);
+            status = answer.status;
+            return answer.status === "ok" ? answer.glb : null;
+          });
+          // A newer revision may have started loading meanwhile; it wins.
+          if (signal.aborted || shownRevision.current !== revision) return;
+          if (status !== "gone") {
+            // 204: the revision outputs no model.
+            setModel(scene);
+            return;
+          }
+          // 410: the design moved on since the summary was read; show the
+          // model it names now.
+          if (gone >= GONE_RETRIES) throw new Error("The design keeps changing.");
+          const next = await getDesign(designId);
+          if (signal.aborted || shownRevision.current !== revision) return;
+          shownRevision.current = null;
+          if (next === null) return;
+          setDesign(next);
+          geometry = next.geometry;
+        } catch (err) {
+          // Let the next sync retry this revision.
+          if (shownRevision.current === revision) shownRevision.current = null;
+          throw err;
+        }
       }
     }
 

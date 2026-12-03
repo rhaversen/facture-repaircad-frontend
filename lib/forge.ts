@@ -82,13 +82,21 @@ export async function setParameters(
   return res.data;
 }
 
-/** The stored GLB, or null when no build has produced geometry yet. */
-export async function fetchGeometry(designId: string): Promise<ArrayBuffer | null> {
-  const res = await forgeApi.get(`/designs/${designId}/geometry`, {
+/** What a revision's model.glb answered: the GLB, nothing (204: the
+    revision outputs no model), or gone (410: the revision is no longer the
+    design's, so re-read the design for the one it names now). */
+export type ModelFetch = { status: "ok"; glb: ArrayBuffer } | { status: "none" } | { status: "gone" };
+
+/** The GLB of a revision the backend named (a geometry summary's
+    `revision`). Its URL is immutable, so the browser may cache it for good. */
+export async function fetchModel(designId: string, revision: string): Promise<ModelFetch> {
+  const res = await forgeApi.get(`/designs/${designId}/revisions/${revision}/model.glb`, {
     responseType: "arraybuffer",
-    validateStatus: (status) => status === 200 || status === 204,
+    validateStatus: (status) => status === 200 || status === 204 || status === 410,
   });
-  return res.status === 204 ? null : (res.data as ArrayBuffer);
+  if (res.status === 204) return { status: "none" };
+  if (res.status === 410) return { status: "gone" };
+  return { status: "ok", glb: res.data as ArrayBuffer };
 }
 
 export interface StepContext {

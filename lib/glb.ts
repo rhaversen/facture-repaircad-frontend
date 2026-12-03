@@ -21,18 +21,20 @@ async function parseGlb(buffer: ArrayBuffer): Promise<THREE.Group> {
 const CACHE_LIMIT = 6;
 const cache = new Map<string, THREE.Group>();
 
-/** The model of one design revision. Each call gets its own clone (sharing
- *  the geometry), since a three.js object can only sit in one scene at a
- *  time. `fetch` only runs on a cache miss. */
+/** The model of one design revision, or null when `fetch` finds none. Each
+ *  call gets its own clone (sharing the geometry), since a three.js object
+ *  can only sit in one scene at a time. `fetch` only runs on a cache miss. */
 export async function loadGlb(
 	designId: string,
 	revision: string,
-	fetch: () => Promise<ArrayBuffer>,
-): Promise<THREE.Group> {
+	fetch: () => Promise<ArrayBuffer | null>,
+): Promise<THREE.Group | null> {
 	const key = `${designId}@${revision}`;
 	let scene = cache.get(key);
 	if (scene === undefined) {
-		scene = await parseGlb(await fetch());
+		const glb = await fetch();
+		if (glb === null) return null;
+		scene = await parseGlb(glb);
 		if (cache.size >= CACHE_LIMIT) cache.delete(cache.keys().next().value!);
 	} else {
 		cache.delete(key);

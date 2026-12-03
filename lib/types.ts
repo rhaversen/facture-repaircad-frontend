@@ -89,7 +89,11 @@ export type Guide =
       measured: number;
     };
 
+/** The design's model: the latest revision that output one, kept while
+    later revisions output none. */
 export interface GeometrySummary {
+  /** The revision the model was built from (compiler, source and values);
+      its GLB is GET /designs/:id/revisions/:revision/model.glb. */
   revision: string;
   guides?: Guide[];
   ok: boolean;
@@ -99,6 +103,9 @@ export interface GeometrySummary {
 /** GET /designs/:id */
 export interface Design {
   _id: string;
+  /** The current revision; the model may be an earlier one's
+      (geometry.revision) while this one outputs none. */
+  revision: string;
   parameters: Parameter[];
   /** Null until a build has produced geometry. */
   geometry: GeometrySummary | null;

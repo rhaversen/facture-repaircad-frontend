@@ -82,21 +82,41 @@ export async function setParameters(
   return res.data;
 }
 
-/** What a revision's model.glb answered: the GLB, nothing (204: the
-    revision outputs no model), or gone (410: the revision is no longer the
-    design's, so re-read the design for the one it names now). */
-export type ModelFetch = { status: "ok"; glb: ArrayBuffer } | { status: "none" } | { status: "gone" };
-
 /** The GLB of a revision the backend named (a geometry summary's
-    `revision`). Its URL is immutable, so the browser may cache it for good. */
-export async function fetchModel(designId: string, revision: string): Promise<ModelFetch> {
+    `revision`), or null when the revision outputs no model (204). Its URL is
+    immutable, so the browser may cache it for good. A revision that is no
+    longer the design's answers 410 (see atCurrentRevision). */
+export async function fetchModel(designId: string, revision: string): Promise<ArrayBuffer | null> {
   const res = await forgeApi.get(`/designs/${designId}/revisions/${revision}/model.glb`, {
     responseType: "arraybuffer",
-    validateStatus: (status) => status === 200 || status === 204 || status === 410,
+    validateStatus: (status) => status === 200 || status === 204,
   });
-  if (res.status === 204) return { status: "none" };
-  if (res.status === 410) return { status: "gone" };
-  return { status: "ok", glb: res.data as ArrayBuffer };
+  return res.status === 204 ? null : (res.data as ArrayBuffer);
+}
+
+/** How often a read answering 410 (the design moved on) re-reads the design
+    before giving up. */
+const GONE_RETRIES = 3;
+
+/** Read something of the design's current revision: `read` gets the design
+    as GET /designs/:id returns it, and runs again on the revision the design
+    names then when its revision answered 410. `held` is the read at a
+    revision the caller already holds (a summary it was sent): it runs first,
+    in place of reading the design. Null when the design itself is gone. */
+export async function atCurrentRevision<T>(
+  designId: string,
+  read: (design: Design) => Promise<T>,
+  held?: () => Promise<T>,
+): Promise<T | null> {
+  for (let gone = 0; ; gone++) {
+    try {
+      if (gone === 0 && held !== undefined) return await held();
+      const design = await getDesign(designId);
+      return design === null ? null : await read(design);
+    } catch (err) {
+      if (!axios.isAxiosError(err) || err.response?.status !== 410 || gone >= GONE_RETRIES) throw err;
+    }
+  }
 }
 
 export interface StepContext {

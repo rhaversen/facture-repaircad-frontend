@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { Group } from "three";
 
 import {
+  atCurrentRevision,
   designStream,
   errorText,
   fetchModel,
@@ -11,15 +12,14 @@ import {
   parameterMisfits,
   sendDesignMessage,
   setParameters,
-  type ModelFetch,
 } from "@/lib/forge";
 import { loadGlb } from "@/lib/glb";
-import type { Design, GeometrySummary, Guide, Parameter } from "@/lib/types";
+import type { BuiltGeometry, Design, GeometrySummary, Guide, Parameter } from "@/lib/types";
 
 const RECONNECT_MS = 3000;
-/** How often a model fetch answering 410 (the design moved on) re-reads the
-    design before giving up. */
-const GONE_RETRIES = 3;
+
+/** Whether a summary is of a made model, not of its revision alone. */
+const isBuilt = (summary: GeometrySummary): summary is BuiltGeometry => "bytes" in summary;
 
 /*
   One Forge design, live. The design's stream is the single source of change:
@@ -44,37 +44,42 @@ export function useDesign(designId: string) {
     const { signal } = controller;
 
     async function showGeometry(geometry: GeometrySummary | null) {
-      for (let gone = 0; geometry !== null && geometry.revision !== shownRevision.current; gone++) {
-        const revision = geometry.revision;
-        shownRevision.current = revision;
-        try {
-          let status = "ok" as ModelFetch["status"];
-          const scene = await loadGlb(designId, revision, async () => {
-            const answer = await fetchModel(designId, revision);
-            status = answer.status;
-            return answer.status === "ok" ? answer.glb : null;
-          });
-          // A newer revision may have started loading meanwhile; it wins.
-          if (signal.aborted || shownRevision.current !== revision) return;
-          if (status !== "gone") {
-            // 204: the revision outputs no model.
-            setModel(scene);
-            return;
-          }
-          // 410: the design moved on since the summary was read; show the
-          // model it names now.
-          if (gone >= GONE_RETRIES) throw new Error("The design keeps changing.");
-          const next = await getDesign(designId);
-          if (signal.aborted || shownRevision.current !== revision) return;
+      // The revision this call claimed the model for: a re-read after a 410
+      // is dropped once a newer revision has claimed it.
+      let claimed: string | null = null;
+      const show = async (named: GeometrySummary | null, design?: Design) => {
+        if (claimed !== null) {
+          if (signal.aborted || shownRevision.current !== claimed) return;
           shownRevision.current = null;
-          if (next === null) return;
-          setDesign(next);
-          geometry = next.geometry;
-        } catch (err) {
-          // Let the next sync retry this revision.
-          if (shownRevision.current === revision) shownRevision.current = null;
-          throw err;
         }
+        if (design !== undefined) setDesign(design);
+        if (named === null || named.revision === shownRevision.current) return;
+        const revision = named.revision;
+        claimed = revision;
+        shownRevision.current = revision;
+        const scene = await loadGlb(designId, revision, () => fetchModel(designId, revision));
+        // A newer revision may have started loading meanwhile; it wins. A
+        // null scene: the revision outputs no model.
+        if (signal.aborted || shownRevision.current !== revision) return;
+        setModel(scene);
+        if (scene === null || isBuilt(named)) return;
+        // The summary named the revision alone: its model, made now that it
+        // was loaded, gives the design's summary its guides.
+        const made = (await getDesign(designId))?.geometry ?? null;
+        if (signal.aborted || shownRevision.current !== revision) return;
+        if (made !== null && made.revision === revision) setDesign((d) => (d ? { ...d, geometry: made } : d));
+      };
+      try {
+        // The summary's revision first; when the design moved on since it
+        // was read (410), the one the design names now.
+        const read = await atCurrentRevision(designId, (design) => show(design.geometry, design), () => show(geometry));
+        // The design was gone when re-read after a 410: nothing is shown of
+        // the revision this call claimed.
+        if (read === null && claimed !== null && shownRevision.current === claimed) shownRevision.current = null;
+      } catch (err) {
+        // Let the next sync retry this revision.
+        if (claimed !== null && shownRevision.current === claimed) shownRevision.current = null;
+        throw err;
       }
     }
 
@@ -175,7 +180,8 @@ export function useDesign(designId: string) {
     }
   }, [designId]);
 
-  const guides: Guide[] = design?.geometry?.guides ?? [];
+  const summary = design?.geometry ?? null;
+  const guides: Guide[] = summary !== null && isBuilt(summary) ? summary.guides : [];
   const parameters: Parameter[] = (design?.parameters ?? []).filter((p) => p.min !== p.max);
   return { design, missing, running, turnsDone, model, guides, parameters, applying, error, applyParameters, send };
 }

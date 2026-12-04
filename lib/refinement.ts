@@ -138,13 +138,15 @@ export function guidanceRequest(parameters: Parameter[]): string {
   ].join("\n");
 }
 
-/* The step context's views as uploadable JPEGs, in the order the bootstrap
-   names them. */
+/* The step context's views as uploadable files, in the order the bootstrap
+   names them, each named and typed by the media type its data URI carries. */
 export async function viewFiles(images: StepContext["images"]): Promise<File[]> {
   return Promise.all(
-    images.map(async ({ view, jpeg }) => {
-      const blob = await (await fetch(jpeg)).blob();
-      return new File([blob], `forge-${view}.jpg`, { type: blob.type || "image/jpeg" });
+    images.map(async ({ view, image }) => {
+      const type = /^data:(image\/[a-z]+);base64,/.exec(image)?.[1];
+      if (type === undefined) throw new Error(`the ${view} view is not an image data URI`);
+      const blob = await (await fetch(image)).blob();
+      return new File([blob], `forge-${view}.${type.slice("image/".length)}`, { type });
     }),
   );
 }

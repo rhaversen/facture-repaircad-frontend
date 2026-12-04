@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import { bootstrapMessage, hiddenMessageCount, modelUpdateMessage } from "@/lib/refinement";
+import { bootstrapMessage, hiddenMessageCount, modelUpdateMessage, viewFiles } from "@/lib/refinement";
 import type { FlowMessage } from "@/lib/types";
 
-const stepContext = { text: "Build OK", revision: "r1", images: [{ view: "front", jpeg: "" }] };
+const stepContext = { text: "Build OK", revision: "r1", images: [{ view: "front", image: "" }] };
 const bootstrap = bootstrapMessage({
   designId: "d1",
   handoff: "Brief",
@@ -39,5 +39,20 @@ describe("refinement messages", () => {
 
   it("hides nothing before the bootstrap is in", () => {
     expect(hiddenMessageCount([{ role: "assistant", content: "Processing starting..." }])).toBe(0);
+  });
+});
+
+describe("viewFiles", () => {
+  it("names and types each view by the media type of its data URI", async () => {
+    const [png, jpeg] = await viewFiles([
+      { view: "front", image: "data:image/png;base64,iVBORw0KGgo=" },
+      { view: "top", image: "data:image/jpeg;base64,/9j/4A==" },
+    ]);
+    expect([png.name, png.type]).toEqual(["forge-front.png", "image/png"]);
+    expect([jpeg.name, jpeg.type]).toEqual(["forge-top.jpeg", "image/jpeg"]);
+  });
+
+  it("refuses a view that is not an image data URI", async () => {
+    await expect(viewFiles([{ view: "front", image: "" }])).rejects.toThrow(/front view is not an image data URI/);
   });
 });

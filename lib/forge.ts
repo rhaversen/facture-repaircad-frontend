@@ -103,8 +103,8 @@ export interface StepContext {
   /** The text the Forge agent itself reads before a step: the source, the
       build's verdict, user-set values and the compiler's report. */
   text: string;
-  /** The build's rendered views, as JPEG data URIs. */
-  images: { view: string; jpeg: string }[];
+  /** The build's rendered views, as data URIs (PNG). */
+  images: { view: string; image: string }[];
 }
 
 /* The current revision's step context: from the outputs the server stores of

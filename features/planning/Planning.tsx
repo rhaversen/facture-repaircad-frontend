@@ -44,7 +44,8 @@ function Clarification({
   const [context, setContext] = useState<{ question: string; sent: number } | null>(null);
 
   // The question is the pipeline's latest assistant turn; the photos already
-  // sent count against the repair's photo budget.
+  // sent count against the repair's photo budget, and new ones are numbered
+  // on from them.
   useEffect(() => {
     let cancelled = false;
     fetchMessages(runId)
@@ -65,6 +66,7 @@ function Clarification({
     <ClarificationForm
       question={context.question}
       photoLimit={Math.max(0, MAX_PHOTOS - context.sent)}
+      photosBefore={context.sent}
       onSubmit={onSubmit}
     />
   );

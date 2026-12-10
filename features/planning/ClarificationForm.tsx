@@ -14,11 +14,14 @@ import { annotatedFiles, clarificationMessage } from "@/lib/intake";
 export default function ClarificationForm({
   question,
   photoLimit,
+  photosBefore,
   onSubmit,
 }: {
   question: string;
   /** Photos still allowed on this repair. */
   photoLimit: number;
+  /** Photos already on the run; this turn's are numbered on from them. */
+  photosBefore: number;
   onSubmit: (message: string, files: File[]) => Promise<void>;
 }) {
   const intake = useIntake(photoLimit);
@@ -35,7 +38,7 @@ export default function ClarificationForm({
     setError("");
     try {
       await onSubmit(
-        clarificationMessage(answer, photos, annotations),
+        clarificationMessage(answer, photos, annotations, photosBefore),
         await annotatedFiles(photos, annotations),
       );
     } catch (err) {

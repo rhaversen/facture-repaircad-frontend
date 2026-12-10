@@ -45,32 +45,37 @@ export function intakeMessage(
   return lines.join("\n");
 }
 
-/** How many photos the user has already sent on the run. GET /messages
-    hydrates each stored image into a `file` part; a raw `user-image` marker
-    counts too. */
-export function photosSent(messages: FlowMessage[]): number {
+/** The photos the user has sent on the run, in the order they were sent:
+    the Nth is PHOTO N, the number the user's messages and the pipeline use.
+    GET /messages hydrates each stored image into a `file` part; a raw
+    `user-image` marker counts too. */
+export function transcriptPhotos(messages: FlowMessage[]): MessageContentPart[] {
   return messages
     .filter((m) => m.role === "user" && Array.isArray(m.content))
     .flatMap((m) => m.content as MessageContentPart[])
-    .filter((part) => part?.type === "file" || part?.type === "user-image").length;
+    .filter((part) => part?.type === "file" || part?.type === "user-image");
 }
 
-/** A clarification turn: the typed answer plus the photos' annotation names. */
+export const photosSent = (messages: FlowMessage[]) => transcriptPhotos(messages).length;
+
+/** A clarification turn: the typed answer plus each photo's number and
+    annotation names. `photosBefore` is how many photos the run already has,
+    so the numbers carry on from the earlier turns'. */
 export function clarificationMessage(
   answer: string,
   photos: Photo[],
   annotations: Annotation[],
+  photosBefore: number,
 ): string {
-  const photoLines = photos.flatMap((photo, index) => {
+  const photoLines = photos.map((photo, index) => {
     const own = annotations.filter((a) => a.photoId === photo.id);
-    return own.length === 0
-      ? []
-      : [`PHOTO ${index + 1} ANNOTATIONS`, ...own.map((a) => `- ${annotationLabel(a)}`)];
+    const notes = own.length === 0
+      ? ["Annotations: none"]
+      : ["Annotations:", ...own.map((a) => `- ${annotationLabel(a)}`)];
+    return [`PHOTO ${photosBefore + index + 1}`, ...notes].join("\n");
   });
-  return (
-    [answer.trim(), photoLines.join("\n")].filter(Boolean).join("\n\n") ||
-    "I have attached the requested clarification photos."
-  );
+  const text = answer.trim() || (photos.length > 0 ? "I have attached the requested clarification photos." : "");
+  return [text, ...photoLines].filter(Boolean).join("\n\n");
 }
 
 function loadImage(url: string): Promise<HTMLImageElement> {

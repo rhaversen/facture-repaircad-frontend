@@ -7,22 +7,25 @@ import { Button, ErrorBox, Loading } from "@/components/ui";
 import Picker from "./Picker";
 import Workspace from "./Workspace";
 import { createDesign, errorText, sendDesignMessage, uploadImages } from "@/lib/forge";
-import { fetchMessages, handoffsOf, photoFilesOf, referencePhotoParts } from "@/lib/flow";
+import { fetchMessages, handoffMessage, handoffsOf, photoFilesOf, referencePhotos } from "@/lib/flow";
 import { loadDesigns, storeDesigns } from "@/lib/store";
 import type { FlowRun } from "@/lib/types";
 
 /* One design per handoff. The ids are stored only once every brief was sent,
    so a stored design always has its generation turn behind it.
    The run's reference photos (exactly the ones the document's
-   forge_reference_photos names, none if it names none) are uploaded to Forge once and
-   attached to every generation turn, so the Forge agent starts from the
-   actual repair photos. */
+   forge_reference_photos numbers, none if it names none) are uploaded to
+   Forge once and attached to every generation turn, so the Forge agent starts
+   from the actual repair photos; each brief opens by naming them in order. */
 async function generateDesigns(run: FlowRun, handoffs: string[]): Promise<string[]> {
   const messages = await fetchMessages(run._id);
-  const photoFiles = await photoFilesOf(referencePhotoParts(run.runningDoc, messages));
-  const imageIds = await uploadImages(photoFiles);
+  const photos = referencePhotos(run.runningDoc, messages);
+  const numbers = photos.map((photo) => photo.number);
+  const imageIds = await uploadImages(await photoFilesOf(photos.map((photo) => photo.part), numbers));
   const ids = await Promise.all(handoffs.map(() => createDesign()));
-  await Promise.all(ids.map((id, i) => sendDesignMessage(id, handoffs[i], imageIds)));
+  await Promise.all(
+    ids.map((id, i) => sendDesignMessage(id, handoffMessage(handoffs[i], numbers), imageIds)),
+  );
   return ids;
 }
 

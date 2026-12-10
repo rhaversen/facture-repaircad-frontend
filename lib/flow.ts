@@ -3,6 +3,7 @@ import axios from "axios";
 import { FLOW_MODEL } from "./config";
 import { FLOW_API_BASE } from "./env";
 import { FORGE_MAX_IMAGES } from "./forge";
+import { transcriptPhotos } from "./intake";
 import type { FlowMessage, FlowRun, MessageContentPart, RunningDoc } from "./types";
 
 const flowApi = axios.create({ baseURL: FLOW_API_BASE, withCredentials: true });
@@ -85,10 +86,9 @@ async function uploadImages(files: File[]): Promise<string[]> {
 
 /* Starts a turn on a settled run. The server answers 202 at once and the turn
    runs detached; follow it by polling the run until it is no longer running.
-   Uploaded assets reach the transcript with their asset ids attached by the
-   backend ([photo asset id: ...] tags for the agent, imageId metadata on the
-   photo parts for this client) — the source the S9 gather field's id roster
-   and referencePhotoParts resolve against. */
+   Uploaded photos join the transcript in the order sent; the Nth is Photo N,
+   the number the user's messages label it with and S9's
+   forge_reference_photos lists (see transcriptPhotos). */
 export async function sendMessage(runId: string, content: string, files: File[] = []) {
   const imageIds = await uploadImages(files);
   await flowApi.post(`/runs/${runId}/messages`, {
@@ -105,95 +105,64 @@ export function handoffsOf(doc: RunningDoc | undefined): string[] {
     .map((value) => value.trim());
 }
 
-/* Parse the forge_reference_photos document into asset ids. The canonical
-   shape is a JSON array of id strings (["dah0a8ef0", ...]). The agent writes
-   the list per its S9 few-shots; ids are the ones the backend attaches to
-   the transcript's photos (see idPhotoParts). */
-export function forgeReferencePhotoIds(doc: RunningDoc | undefined): string[] {
-  const docText = (doc?.forge_reference_photos ?? "").trim();
-  if (docText === "") return [];
-  /* Order is the agent's chosen send order; duplicates collapse to the
-     first occurrence. Case is preserved — matching in referencePhotoParts
-     compares ids the way the roster and frontend both carry them. */
-  const dedupe = (list: string[]): string[] => {
-    const seen = new Set<string>();
-    return list.filter((id) => {
-      if (seen.has(id)) return false;
-      seen.add(id);
-      return true;
-    });
-  };
-  let parsed: unknown;
+/* Parse the forge_reference_photos document into photo numbers: the Nth photo
+   the user sent is Photo N (see transcriptPhotos). The canonical shape is a
+   JSON array of numbers ([1, 3, 4]); "Photo 3" and "3" read as 3 too, and a
+   list the JSON parser rejects (commentary around it) is read from its first
+   bracket group. Order is the agent's send order; duplicates collapse to the
+   first occurrence. */
+export function forgeReferencePhotoNumbers(doc: RunningDoc | undefined): number[] {
+  const text = (doc?.forge_reference_photos ?? "").trim();
+  let items: unknown[];
   try {
-    parsed = JSON.parse(docText);
+    const parsed: unknown = JSON.parse(text);
+    items = Array.isArray(parsed) ? parsed : [];
   } catch {
-    parsed = null; // not JSON — tolerate malformed docs via bracket matching
+    items = text.match(/\[([^\]]*)\]/)?.[1].split(",") ?? [];
   }
-  const parsedIds = Array.isArray(parsed)
-    ? parsed.filter((v): v is string => typeof v === "string" && v.trim() !== "").map((v) => v.trim())
-    : null;
-  if (parsedIds) return dedupe(parsedIds);
-  /* Prose tolerance: the agent wrapped ids in a bracket group on a line the
-     JSON parser rejected (markdown, leading commentary). Harvest
-     id-shaped tokens inside bracket groups only, so stray English words
-     elsewhere in the line never disguise themselves as ids. */
-  const ids: string[] = [];
-  for (const group of docText.matchAll(/\[([^\]]*)\]/g)) {
-    for (const match of group[1].matchAll(/"([a-z0-9_-]{6,32})"|'([a-z0-9_-]{6,32})'|\b([a-z0-9_-]{6,32})\b/gi)) {
-      ids.push(match[1] ?? match[2] ?? match[3]);
-    }
-  }
-  return dedupe(ids);
+  const numbers = items.flatMap((item) => {
+    if (typeof item !== "number" && typeof item !== "string") return [];
+    const match = /^["']?\s*(?:photo\s*)?(\d+)\s*["']?$/i.exec(String(item).trim());
+    return match && Number(match[1]) > 0 ? [Number(match[1])] : [];
+  });
+  return [...new Set(numbers)];
 }
 
-/** The transcript's photos with the asset id the backend attaches to each
-    hydrated photo part (`imageId` metadata on the file part from the API's
-    read path). Aggregated in transcript order, ids deduplicated. The agent
-    copies these ids into its gather fields, so this is the mapping
-    `referencePhotoParts` resolves against. */
-function idPhotoParts(messages: FlowMessage[]): Array<{ id: string; part: MessageContentPart }> {
-  const seen = new Set<string>();
-  const found: Array<{ id: string; part: MessageContentPart }> = [];
-  for (const m of messages) {
-    if (m.role !== "user" || !Array.isArray(m.content)) continue;
-    for (const part of m.content as MessageContentPart[]) {
-      const id = typeof part?.imageId === "string" ? part.imageId : "";
-      if (!id || seen.has(id)) continue;
-      const isPhoto =
-        (part?.type === "file" && typeof part?.data === "string") ||
-        part?.type === "user-image";
-      if (!isPhoto) continue;
-      seen.add(id);
-      found.push({ id, part });
-    }
-  }
-  return found;
-}
-
-/** The transcript's photos for the Forge handoff: exactly the ones the
-    document's id list names (resolved against the ids each user message
-    declares in its text). A document that names none sends none. Capped at
-    what one Forge message can carry. */
-export function referencePhotoParts(
+/** The photos Forge receives: exactly the ones the document's
+    forge_reference_photos numbers, in its order, each with its number.
+    Numbers the run does not have drop out; a document that names none sends
+    none. Capped at what one Forge message can carry. */
+export function referencePhotos(
   doc: RunningDoc | undefined,
   messages: FlowMessage[],
   maxPhotos = FORGE_MAX_IMAGES,
-): MessageContentPart[] {
-  const ids = forgeReferencePhotoIds(doc);
-  if (ids.length === 0) return [];
-  const byId = new Map(idPhotoParts(messages).map(({ id, part }) => [id, part]));
-  /* Emit in the document's send order; missing ids simply drop out. */
-  const picked = ids.flatMap((id) => (byId.has(id) ? [byId.get(id) as MessageContentPart] : []));
-  return picked.slice(0, maxPhotos);
+): { number: number; part: MessageContentPart }[] {
+  const photos = transcriptPhotos(messages);
+  return forgeReferencePhotoNumbers(doc)
+    .flatMap((number) => {
+      const part = photos[number - 1];
+      return typeof part?.data === "string" ? [{ number, part }] : [];
+    })
+    .slice(0, maxPhotos);
 }
 
-/** Photo parts as uploadable JPEG files, named after their 1-based position
-    among the run's photos. */
-export async function photoFilesOf(parts: MessageContentPart[]): Promise<File[]> {
+/** A handoff as the Forge message that carries its photos: a first line maps
+    the attached images, in order, to the photo numbers the brief uses. */
+export function handoffMessage(handoff: string, numbers: number[]): string {
+  if (numbers.length === 0) return handoff;
+  return `Attached images, in order: ${numbers.map((n) => `Photo ${n}`).join(", ")}\n\n${handoff}`;
+}
+
+/** Photo parts as uploadable JPEG files, named after their photo numbers
+    (by default their 1-based position in `parts`). */
+export async function photoFilesOf(
+  parts: MessageContentPart[],
+  numbers = parts.map((_, index) => index + 1),
+): Promise<File[]> {
   return Promise.all(
     parts.map(async (part, index) => {
       const blob = await (await fetch(String(part.data))).blob();
-      return new File([blob], `repair-photo-${index + 1}.jpg`, {
+      return new File([blob], `repair-photo-${numbers[index]}.jpg`, {
         type: blob.type || "image/jpeg",
       });
     }),

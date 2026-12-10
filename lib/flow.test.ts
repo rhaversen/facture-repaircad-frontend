@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { forgeReferencePhotoIds, handoffsOf, referencePhotoParts, stageOf } from "@/lib/flow";
+import { forgeReferencePhotoNumbers, handoffMessage, handoffsOf, referencePhotos, stageOf } from "@/lib/flow";
 import type { FlowMessage, FlowRun, RunningDoc } from "@/lib/types";
 
 const S2 = "node-s2";
@@ -16,114 +16,89 @@ const run = (patch: Partial<FlowRun>): FlowRun => ({
 const message = (parts: unknown): FlowMessage =>
   ({ role: "user", content: parts }) as FlowMessage;
 
-/* A hydrated photo part as the API's read path emits it: imageId metadata
-   stamped onto the file part by the backend. */
+/* A hydrated photo part as the API's read path emits it. */
 const photo = (id: string): unknown =>
-  ({ type: "file", mediaType: "image/jpeg", data: "data:image/jpeg;base64,xxx", imageId: id });
+  ({ type: "file", mediaType: "image/jpeg", data: `data:image/jpeg;base64,${id}`, imageId: id });
 
-/* A photo turn as the transcript renders it: the user's text, then one id-
-   tagged photo part per uploaded asset. */
 const photoTurn = (ids: string[], text = "description"): FlowMessage =>
-  message([
-    { type: "text", text },
-    ...ids.map(photo),
-  ]);
+  message([{ type: "text", text }, ...ids.map(photo)]);
 
+/* Photos 1-3 at intake, photo 4 in a clarification. */
 const transcript = (): FlowMessage[] => [
-  photoTurn(["aipihhca009as", "dah0a8ef0", "qc8k2mtp05zt1"]),
+  photoTurn(["a", "b", "c"]),
+  { role: "assistant", content: "Which side broke?" },
   message([{ type: "text", text: "hello" }]),
-  photoTurn(["v41m1i8k09tzd"], "clarification"),
+  photoTurn(["d"], "clarification"),
 ];
 
-describe("forgeReferencePhotoIds", () => {
-  it("reads a JSON array of id strings", () => {
-    const doc = { forge_reference_photos: '["dah0a8ef0", "aipihhca009as"]' } as RunningDoc;
-    expect(forgeReferencePhotoIds(doc)).toEqual(["dah0a8ef0", "aipihhca009as"]);
+const docOf = (list: string): RunningDoc => ({ forge_reference_photos: list }) as RunningDoc;
+
+describe("forgeReferencePhotoNumbers", () => {
+  it("reads a JSON array of numbers", () => {
+    expect(forgeReferencePhotoNumbers(docOf("[3, 1]"))).toEqual([3, 1]);
   });
 
-  it("dedupes but preserves order in the canonical array", () => {
-    const doc = {
-      forge_reference_photos: '["qc8k2mtp05zt1", "dah0a8ef0", "qc8k2mtp05zt1"]',
-    } as RunningDoc;
-    expect(forgeReferencePhotoIds(doc)).toEqual(["qc8k2mtp05zt1", "dah0a8ef0"]);
+  it("reads \"Photo N\" and numeric strings as N", () => {
+    expect(forgeReferencePhotoNumbers(docOf('["Photo 2", "photo4", "3"]'))).toEqual([2, 4, 3]);
   });
 
-  it("drops empty strings from the array", () => {
-    const doc = { forge_reference_photos: '["", "dah0a8ef0"]' } as RunningDoc;
-    expect(forgeReferencePhotoIds(doc)).toEqual(["dah0a8ef0"]);
+  it("dedupes but keeps the first order", () => {
+    expect(forgeReferencePhotoNumbers(docOf("[4, 1, 4]"))).toEqual([4, 1]);
   });
 
-  it("tolerates malformed docs by matching id-shaped tokens on any line", () => {
-    const doc = {
-      forge_reference_photos:
-        'stored **forge_reference_photos**: ["dah0a8ef0", "aipihhca009as"] photos the agent chose',
-    } as RunningDoc;
-    expect(forgeReferencePhotoIds(doc)).toEqual(["dah0a8ef0", "aipihhca009as"]);
+  it("reads the first bracket group when commentary surrounds it", () => {
+    expect(forgeReferencePhotoNumbers(docOf("stored: [1, Photo 3] the crack and the sibling"))).toEqual([1, 3]);
   });
 
-  it("ignores prose when the field is a proper id array", () => {
-    const doc = {
-      forge_reference_photos: '["dah0a8ef0"] // photo 1, the crack macro',
-    } as RunningDoc;
-    expect(forgeReferencePhotoIds(doc)).toEqual(["dah0a8ef0"]);
+  it("drops anything that is not a photo number", () => {
+    expect(forgeReferencePhotoNumbers(docOf('[0, 1.5, "6ae0be23b626147bcdcce12e", null, 2]'))).toEqual([2]);
   });
 
-  it("is empty for a missing, blank, or non-array-of-strings field", () => {
-    expect(forgeReferencePhotoIds(undefined)).toEqual([]);
-    expect(forgeReferencePhotoIds({} as RunningDoc)).toEqual([]);
-    expect(forgeReferencePhotoIds({ forge_reference_photos: "" } as RunningDoc)).toEqual([]);
-    expect(forgeReferencePhotoIds({ forge_reference_photos: '{"a":1}' } as RunningDoc)).toEqual([]);
-    expect(forgeReferencePhotoIds({ forge_reference_photos: '["ok", 5, null]' } as RunningDoc)).toEqual(["ok"]);
+  it("is empty for a missing, blank or non-list field", () => {
+    expect(forgeReferencePhotoNumbers(undefined)).toEqual([]);
+    expect(forgeReferencePhotoNumbers({} as RunningDoc)).toEqual([]);
+    expect(forgeReferencePhotoNumbers(docOf(""))).toEqual([]);
+    expect(forgeReferencePhotoNumbers(docOf('{"a":1}'))).toEqual([]);
+    expect(forgeReferencePhotoNumbers(docOf("broken"))).toEqual([]);
   });
 });
 
-describe("referencePhotoParts", () => {
-  it("picks transcript photos exactly by the ids their message declared", () => {
-    const doc = { forge_reference_photos: '["dah0a8ef0", "aipihhca009as"]' } as RunningDoc;
-    const picked = referencePhotoParts(doc, transcript());
-    expect(picked).toEqual([photo("dah0a8ef0"), photo("aipihhca009as")]);
+describe("referencePhotos", () => {
+  it("picks photos by their number across every turn, in the document's order", () => {
+    expect(referencePhotos(docOf("[4, 2]"), transcript())).toEqual([
+      { number: 4, part: photo("d") },
+      { number: 2, part: photo("b") },
+    ]);
   });
 
-  it("skips ids the transcript does not hold", () => {
-    const doc = { forge_reference_photos: '["nope1nope1", "dah0a8ef0"]' } as RunningDoc;
-    expect(referencePhotoParts(doc, transcript())).toEqual([photo("dah0a8ef0")]);
+  it("drops numbers the run does not have", () => {
+    expect(referencePhotos(docOf("[9, 1]"), transcript())).toEqual([{ number: 1, part: photo("a") }]);
   });
 
   it("sends no photos when the document lists none", () => {
-    expect(referencePhotoParts(undefined, transcript())).toEqual([]);
-    expect(referencePhotoParts({ forge_reference_photos: "" } as RunningDoc, transcript())).toEqual([]);
-    expect(referencePhotoParts({ forge_reference_photos: "broken" } as RunningDoc, transcript()))
-      .toEqual([]);
+    expect(referencePhotos(undefined, transcript())).toEqual([]);
+    expect(referencePhotos(docOf("[]"), transcript())).toEqual([]);
   });
 
-  it("caps the photo list, keeping the document's order first", () => {
-    const doc = { forge_reference_photos: '["qc8k2mtp05zt1"]' } as RunningDoc;
-    expect(referencePhotoParts(doc, transcript(), 1)).toHaveLength(1);
-    expect(referencePhotoParts(doc, transcript(), 1)).toEqual([photo("qc8k2mtp05zt1")]);
+  it("caps the list, keeping the document's order first", () => {
+    expect(referencePhotos(docOf("[3, 1]"), transcript(), 1)).toEqual([{ number: 3, part: photo("c") }]);
   });
 
-  it("ignores photo parts without imageId metadata", () => {
-    const doc = { forge_reference_photos: '["dah0a8ef0"]' } as RunningDoc;
-    expect(
-      referencePhotoParts(doc, [
-        message([{ type: "text", text: "no ids here" }, { type: "file", data: "data:image/jpeg;base64,xxx" }]),
-      ]),
-    ).toEqual([]);
+  it("counts a photo without bytes but cannot send it", () => {
+    const messages = [message([{ type: "user-image", imageId: "x" }, photo("y")])];
+    expect(referencePhotos(docOf("[1, 2]"), messages)).toEqual([{ number: 2, part: photo("y") }]);
+  });
+});
+
+describe("handoffMessage", () => {
+  it("opens the brief by naming the attached photos in order", () => {
+    expect(handoffMessage("# Repair Goal", [4, 1])).toBe(
+      "Attached images, in order: Photo 4, Photo 1\n\n# Repair Goal",
+    );
   });
 
-  it("treats id-tagged user-image markers and file parts uniformly", () => {
-    const doc = { forge_reference_photos: '["marker1", "file1xyz"]' } as RunningDoc;
-    const picked = referencePhotoParts(doc, [
-      message([
-        { type: "text", text: "two" },
-        { type: "user-image", imageId: "marker1" },
-        photo("file1xyz"),
-      ]),
-    ]);
-    expect(picked).toEqual([
-      { type: "user-image", imageId: "marker1" },
-      photo("file1xyz"),
-    ]);
+  it("is the brief alone without photos", () => {
+    expect(handoffMessage("# Repair Goal", [])).toBe("# Repair Goal");
   });
 });
 

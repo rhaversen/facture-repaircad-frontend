@@ -77,7 +77,7 @@ function Tile({
 
   let overlay: string | null = null;
   if (missing) overlay = "This design no longer exists.";
-  else if (failed) overlay = "Forge could not generate this design.";
+  else if (failed) overlay = "This design could not be generated.";
   else if (model === null) overlay = running ? "Generating…" : "Loading…";
 
   return (

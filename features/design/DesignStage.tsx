@@ -51,7 +51,7 @@ export default function DesignStage({ run }: { run: FlowRun }) {
         storeDesigns(run._id, ids);
         setDesignIds(ids);
       })
-      .catch((err) => setError(errorText(err, "Forge could not start the designs.")))
+      .catch((err) => setError(errorText(err, "The designs could not be started.")))
       .finally(() => {
         generating.current = false;
       });
@@ -101,7 +101,7 @@ export default function DesignStage({ run }: { run: FlowRun }) {
         />
       ) : error ? (
         <div className="mx-auto flex w-full max-w-md flex-1 flex-col items-center justify-center gap-4 p-6 text-center">
-          <p className="font-medium">Forge could not start the designs.</p>
+          <p className="font-medium">The designs could not be started.</p>
           <ErrorBox className="w-full">{error}</ErrorBox>
           <Button
             variant="primary"

@@ -260,7 +260,7 @@ export default function Workspace({
   return (
     <div className="flex min-h-[600px] flex-1 flex-col gap-6 lg:flex-row lg:items-stretch">
       <ModelFrame
-        label={model === null ? "Loading the model…" : running ? "Forge is updating the design…" : null}
+        label={model === null ? "Loading the model…" : running ? "Model generating…" : null}
         dimmed={applying}
         error={design.error}
       >
@@ -316,7 +316,7 @@ export default function Workspace({
             <p className="flex shrink-0 items-center gap-2 border-t border-border/70 px-5 py-3 text-sm text-muted">
               <span className="cad-spinner size-4 shrink-0 border-2" />
               {running
-                ? "Forge is updating the design…"
+                ? "Model generating…"
                 : applying
                   ? "Applying your change…"
                   : "Showing the assistant the new model…"}

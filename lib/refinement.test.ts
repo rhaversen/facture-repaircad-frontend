@@ -48,8 +48,8 @@ describe("viewFiles", () => {
       { view: "front", image: "data:image/png;base64,iVBORw0KGgo=" },
       { view: "top", image: "data:image/jpeg;base64,/9j/4A==" },
     ]);
-    expect([png.name, png.type]).toEqual(["forge-front.png", "image/png"]);
-    expect([jpeg.name, jpeg.type]).toEqual(["forge-top.jpeg", "image/jpeg"]);
+    expect([png.name, png.type]).toEqual(["model-front.png", "image/png"]);
+    expect([jpeg.name, jpeg.type]).toEqual(["model-top.jpeg", "image/jpeg"]);
   });
 
   it("refuses a view that is not an image data URI", async () => {

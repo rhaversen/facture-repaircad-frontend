@@ -176,7 +176,7 @@ export function useDesign(designId: string) {
       await sendDesignMessage(designId, message);
     } catch (err) {
       setRunning(false);
-      setError(errorText(err, "Could not send the change to Forge."));
+      setError(errorText(err, "Could not start generating the model."));
     }
   }, [designId]);
 

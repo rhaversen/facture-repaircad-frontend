@@ -146,7 +146,7 @@ export async function viewFiles(images: StepContext["images"]): Promise<File[]> 
       const type = /^data:(image\/[a-z]+);base64,/.exec(image)?.[1];
       if (type === undefined) throw new Error(`the ${view} view is not an image data URI`);
       const blob = await (await fetch(image)).blob();
-      return new File([blob], `forge-${view}.${type.slice("image/".length)}`, { type });
+      return new File([blob], `model-${view}.${type.slice("image/".length)}`, { type });
     }),
   );
 }

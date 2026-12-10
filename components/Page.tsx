@@ -9,26 +9,22 @@ import { cn } from "./ui";
   the progress timeline under it when the screen is part of a repair, and a
   scrolling content column. `bleed` hands the whole content area to a
   viewport-filling child (the chat, the picker) with no padding and no page
-  scroll. `home` marks the run list, `narrow` a calm centred column.
+  scroll. `narrow` is a calm centred column.
 */
 export default function Page({
   progress,
-  onAllRuns,
-  home = false,
   bleed = false,
   narrow = false,
   children,
 }: {
   progress?: ProgressProps;
-  onAllRuns?: () => void;
-  home?: boolean;
   bleed?: boolean;
   narrow?: boolean;
   children: ReactNode;
 }) {
   return (
     <div className="flex h-dvh flex-col overflow-hidden">
-      <Navbar home={home} onAllRuns={onAllRuns} />
+      <Navbar />
       {progress && (
         <div className="shrink-0 border-b border-border/60">
           <div className="mx-auto max-w-6xl px-4 py-3 sm:px-6">

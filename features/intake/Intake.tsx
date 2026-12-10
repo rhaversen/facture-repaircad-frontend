@@ -16,10 +16,8 @@ import { annotatedFiles, intakeMessage, MAX_PHOTOS } from "@/lib/intake";
 */
 export default function Intake({
   onSubmit,
-  onAllRuns,
 }: {
   onSubmit: (message: string, files: File[]) => Promise<void>;
-  onAllRuns: () => void;
 }) {
   const intake = useIntake();
   const { photos, annotations } = intake;
@@ -52,7 +50,7 @@ export default function Intake({
   };
 
   return (
-    <Page progress={progress} onAllRuns={onAllRuns}>
+    <Page progress={progress}>
       {step === 1 && (
         <>
           <Title>What needs repairing?</Title>

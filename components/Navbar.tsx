@@ -1,6 +1,7 @@
 "use client";
 
 import { useAccount } from "./Account";
+import { useNavigation } from "./Navigation";
 import { ChevronDownIcon } from "./icons";
 import { buttonClass, cn } from "./ui";
 import { authUrl } from "@/lib/auth";
@@ -56,50 +57,47 @@ const tabClass = (active: boolean) =>
 
 /*
   The menu bar: the app's favicon and name, the tabs, and the account pill.
-  On the run list "Repairs" is the current tab; inside a repair it is the way
-  back to the list, beside the open "Repair".
+  "All Repairs" opens the run list and "New Repair" a new repair's intake;
+  each is marked current while its screen is open. Inside a repair neither is.
 */
-export default function Navbar({ home = false, onAllRuns }: { home?: boolean; onAllRuns?: () => void }) {
+export default function Navbar() {
+  const { open, openRun } = useNavigation();
+  const tab = (label: string, target: "new" | null, title: string) =>
+    open === target ? (
+      <span aria-current="page" className={tabClass(true)}>
+        {label}
+      </span>
+    ) : (
+      <button type="button" title={title} className={tabClass(false)} onClick={() => openRun(target)}>
+        {label}
+      </button>
+    );
   const brand = (
     <>
       {/* the app's own favicon (app/icon.svg) */}
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img src="/icon.svg" alt="" width={28} height={28} className="h-7 w-7" />
-      Repair CAD
+      <span className="max-[480px]:hidden">Write to Repair</span>
     </>
   );
   return (
     <header className="shrink-0 border-b border-border/60 bg-background/80 backdrop-blur-md">
       <div className="mx-auto flex h-14 max-w-6xl items-center gap-6 px-4 sm:px-6">
-        {onAllRuns ? (
+        {open === null ? (
+          <span className="flex shrink-0 items-center gap-2 font-semibold tracking-tight">{brand}</span>
+        ) : (
           <button
             type="button"
-            onClick={onAllRuns}
+            onClick={() => openRun(null)}
             className="flex shrink-0 cursor-pointer items-center gap-2 font-semibold tracking-tight"
           >
             {brand}
           </button>
-        ) : (
-          <span className="flex shrink-0 items-center gap-2 font-semibold tracking-tight">{brand}</span>
         )}
-        {(home || onAllRuns) && (
-          <nav className="flex items-center gap-1">
-            {home ? (
-              <span aria-current="page" className={tabClass(true)}>
-                Repairs
-              </span>
-            ) : (
-              <>
-                <button type="button" title="Show all repairs" className={tabClass(false)} onClick={onAllRuns}>
-                  Repairs
-                </button>
-                <span aria-current="page" className={cn(tabClass(true), "max-[420px]:hidden")}>
-                  Repair
-                </span>
-              </>
-            )}
-          </nav>
-        )}
+        <nav className="flex items-center gap-1">
+          {tab("All Repairs", null, "Show all repairs")}
+          {tab("New Repair", "new", "Start a new repair")}
+        </nav>
         <div className="ml-auto">
           <AccountMenu />
         </div>

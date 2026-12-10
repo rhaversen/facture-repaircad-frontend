@@ -67,7 +67,7 @@ export default function RunList({
   );
 
   return (
-    <Page home narrow>
+    <Page narrow>
       <Title actions={runs !== null && runs.length > 0 ? newButton : undefined}>Repairs</Title>
 
       {error && <ErrorBox>{error}</ErrorBox>}

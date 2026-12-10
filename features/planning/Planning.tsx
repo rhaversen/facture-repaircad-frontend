@@ -18,15 +18,13 @@ export default function Planning({
   runId,
   clarification,
   onSubmit,
-  onAllRuns,
 }: {
   runId: string;
   clarification: boolean;
   onSubmit: (message: string, files: File[]) => Promise<void>;
-  onAllRuns: () => void;
 }) {
   return (
-    <Page progress={{ step: 4, clarification }} onAllRuns={onAllRuns} bleed={!clarification}>
+    <Page progress={{ step: 4, clarification }} bleed={!clarification}>
       {clarification ? (
         <Clarification runId={runId} onSubmit={onSubmit} />
       ) : (

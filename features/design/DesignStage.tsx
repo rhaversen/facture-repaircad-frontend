@@ -35,7 +35,7 @@ async function generateDesigns(run: FlowRun, handoffs: string[]): Promise<string
   The workspace is keyed by design, so switching designs swaps the whole
   workspace; each design brings back its own AfterForge conversation.
 */
-export default function DesignStage({ run, onAllRuns }: { run: FlowRun; onAllRuns: () => void }) {
+export default function DesignStage({ run }: { run: FlowRun }) {
   const handoffs = useMemo(() => handoffsOf(run.runningDoc), [run.runningDoc]);
   const [designIds, setDesignIds] = useState(() => loadDesigns(run._id));
   const [error, setError] = useState("");
@@ -76,7 +76,7 @@ export default function DesignStage({ run, onAllRuns }: { run: FlowRun; onAllRun
   if (view !== "pick" && designId !== null) {
     const index = Math.max(0, designIds.indexOf(designId));
     return (
-      <Page progress={progress} onAllRuns={onAllRuns}>
+      <Page progress={progress}>
         <Workspace
           key={designId}
           designId={designId}
@@ -91,7 +91,7 @@ export default function DesignStage({ run, onAllRuns }: { run: FlowRun; onAllRun
   }
 
   return (
-    <Page progress={progress} onAllRuns={onAllRuns} bleed>
+    <Page progress={progress} bleed>
       {designIds.length > 0 ? (
         <Picker
           designIds={designIds}

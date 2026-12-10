@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 
 import { AccountContext, type Account } from "@/components/Account";
+import { NavigationContext } from "@/components/Navigation";
 import Page from "@/components/Page";
 import { ErrorBox, Loading } from "@/components/ui";
 import DesignStage from "@/features/design/DesignStage";
@@ -62,7 +63,11 @@ export default function RepairCADApp() {
     },
   };
 
-  return <AccountContext.Provider value={account}>{screen()}</AccountContext.Provider>;
+  return (
+    <AccountContext.Provider value={account}>
+      <NavigationContext.Provider value={{ open, openRun }}>{screen()}</NavigationContext.Provider>
+    </AccountContext.Provider>
+  );
 
   function screen() {
     if (failed) {
@@ -87,7 +92,6 @@ export default function RepairCADApp() {
     if (open === "new") {
       return (
         <Intake
-          onAllRuns={() => openRun(null)}
           onSubmit={async (message, files) => {
             const run = await createRun(pipelines.main);
             await sendMessage(run._id, message, files);
@@ -121,7 +125,7 @@ function OpenRun({
 
   if (run === null) {
     return (
-      <Page onAllRuns={onAllRuns} narrow>
+      <Page narrow>
         {error ? <ErrorBox>{error}</ErrorBox> : <Loading className="flex-1">Loading your repair…</Loading>}
       </Page>
     );
@@ -133,14 +137,13 @@ function OpenRun({
   };
 
   const stage = stageOf(run, hasUserTurn, pipelines.clarificationNode);
-  if (stage === "intake") return <Intake onSubmit={turn} onAllRuns={onAllRuns} />;
-  if (stage === "designs") return <DesignStage run={run} onAllRuns={onAllRuns} />;
+  if (stage === "intake") return <Intake onSubmit={turn} />;
+  if (stage === "designs") return <DesignStage run={run} />;
   return (
     <Planning
       runId={runId}
       clarification={stage === "clarification"}
       onSubmit={turn}
-      onAllRuns={onAllRuns}
     />
   );
 }

@@ -9,6 +9,7 @@ import { CadCanvas, type GuideFrameRequest } from "./viewport";
 import { DownloadIcon, NextIcon } from "@/components/icons";
 import { Button, ErrorBox, Loading, Title } from "@/components/ui";
 import FlowChat from "@/features/planning/FlowChat";
+import { useAimedPreview } from "@/hooks/useAimedPreview";
 import { useDesign } from "@/hooks/useDesign";
 import { useFlowRun } from "@/hooks/useFlowRun";
 import { downloadBlob, exportScene } from "@/lib/exportModel";
@@ -168,7 +169,12 @@ export default function Workspace({
   }, [seenRunId, instruction, busy, send]);
 
   // ── Guides ──
-  const [activeGuide, setActiveGuide] = useState<string | null>(null);
+  // A clicked parameter's guides stay shown; a hovered one's show instead
+  // while the pointer is on its row or on its way from there to the viewport.
+  const [selectedGuide, setSelectedGuide] = useState<string | null>(null);
+  const viewportRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const previewGuide = useAimedPreview(listRef, viewportRef);
   const [guideFrame, setGuideFrame] = useState<GuideFrameRequest | null>(null);
   function showGuide(name: string) {
     const guide = design.guides.find((g) => g.param === name);
@@ -264,6 +270,7 @@ export default function Workspace({
   return (
     <div className="flex min-h-[600px] flex-1 flex-col gap-6 lg:flex-row lg:items-stretch">
       <ModelFrame
+        frameRef={viewportRef}
         label={model === null ? "Loading the model…" : running ? "Model generating…" : null}
         dimmed={applying}
         error={design.error}
@@ -272,7 +279,7 @@ export default function Workspace({
           <CadCanvas
             model={model}
             guides={design.guides}
-            activeGuide={activeGuide}
+            activeGuide={previewGuide ?? selectedGuide}
             guideFrame={guideFrame}
           />
         )}
@@ -282,8 +289,10 @@ export default function Workspace({
         parameters={parameters}
         disabled={busy}
         onApply={design.applyParameters}
-        activeGuide={activeGuide}
-        onSelectGuide={setActiveGuide}
+        selected={selectedGuide}
+        previewed={previewGuide}
+        onSelect={setSelectedGuide}
+        listRef={listRef}
         onShowGuide={showGuide}
         hasGuides={(name) => design.guides.some((g) => g.param === name)}
         footer={(unapplied) => (
@@ -351,18 +360,20 @@ export default function Workspace({
 /* The viewport's frame, with a spinner veil while `label` is set and a dim
    veil while a change is being applied. */
 function ModelFrame({
+  frameRef,
   label = null,
   dimmed = false,
   error = "",
   children,
 }: {
+  frameRef?: React.Ref<HTMLDivElement>;
   label?: string | null;
   dimmed?: boolean;
   error?: string;
   children: React.ReactNode;
 }) {
   return (
-    <div className="relative flex min-h-[420px] min-w-0 flex-1 overflow-hidden rounded-2xl border border-border/70 bg-viewport max-lg:h-[560px]">
+    <div ref={frameRef} className="relative flex min-h-[420px] min-w-0 flex-1 overflow-hidden rounded-2xl border border-border/70 bg-viewport max-lg:h-[560px]">
       {children}
       {label && <Loading className="absolute inset-0 bg-viewport/80">{label}</Loading>}
       {dimmed && !label && <div className="pointer-events-none absolute inset-0 bg-viewport/60" />}

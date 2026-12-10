@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useRef, useState, type RefObject } from "react";
 import { Button, cn } from "@/components/ui";
 import type { Parameter } from "@/lib/types";
 
@@ -67,16 +67,18 @@ function markerLeft(at: number, shown: number, min: number, max: number): string
  *  input and the unit. Both controls only stage the value — nothing is sent
  *  until the panel's Apply. The number input takes any value, including one
  *  outside the viable range; the slider then pins to that end and its track
- *  shows the overshoot in red. Hovering or clicking anywhere in the row
- *  selects that parameter's guides, deselecting all others (rows without
- *  guides do the deselecting too — one selection at a time, selection-only). */
+ *  shows the overshoot in red. The row is a `data-param` element: hovering
+ *  it previews its guides (the workspace decides which row the pointer
+ *  previews), and clicking it selects them, framed by a border; clicking the
+ *  selected row outside its controls deselects it. */
 function ParameterRow({
 	parameter,
 	edit,
 	misfit,
 	disabled,
 	onStage,
-	active,
+	selected,
+	previewed,
 	hasGuides,
 	onSelect,
 	onShowGuideCamera,
@@ -90,11 +92,12 @@ function ParameterRow({
 	/** Stages a value (null: the default); staging the server's own state
 	 *  drops the edit. */
 	onStage: (edit: number | null) => void;
-	active: boolean;
+	selected: boolean;
+	previewed: boolean;
 	hasGuides: boolean;
 	onSelect: (name: string | null) => void;
 	/** Reframes the viewport on this parameter's guide (button click only —
-	 *  row hover/click stays selection-only). */
+	 *  a row click only selects). */
 	onShowGuideCamera?: (name: string) => void;
 }) {
 	const { min, max, unit, kind } = parameter;
@@ -127,14 +130,17 @@ function ParameterRow({
 
 	return (
 		<div
-			// Row-wide selection: hovering or clicking anywhere picks this
-			// parameter's guides and deselects every other parameter's.
+			data-param={parameter.name}
 			className={cn(
-				"flex cursor-pointer flex-col gap-0.5 rounded-xl px-2.5 py-1.5 transition-colors",
-				active ? "bg-surface-2 ring-1 ring-accent/60" : "hover:bg-surface-2",
+				"flex cursor-pointer flex-col gap-0.5 rounded-xl border px-2.5 py-1.5 transition-colors",
+				selected ? "border-accent" : "border-transparent",
+				previewed && "bg-surface-2",
 			)}
-			onMouseEnter={() => onSelect(parameter.name)}
-			onClick={() => onSelect(parameter.name)}
+			onClick={(e) => {
+				// Using a control in the selected row keeps it selected.
+				const control = e.target instanceof Element && e.target.closest("input, button") !== null;
+				onSelect(selected && !control ? null : parameter.name);
+			}}
 		>
 			<div className="flex items-center justify-between gap-2">
 				<span className="flex min-w-0 items-center gap-1.5">
@@ -171,10 +177,8 @@ function ParameterRow({
 					{hasGuides ? (
 						<button
 							type="button"
-							// Stop the row's click from double-selecting this
-							// parameter, then select it and reframe the camera
-							// on the guide (hover already selected it — the
-							// camera move is the button's job).
+							// Stop the row's click from selecting twice, then
+							// select it and reframe the camera on the guide.
 							onClick={(e) => {
 								e.stopPropagation();
 								onSelect(parameter.name);
@@ -183,7 +187,7 @@ function ParameterRow({
 							title="Show guides and frame them in the viewport"
 							className={cn(
 								"cursor-pointer rounded-full px-1.5 text-[11px] transition-colors hover:bg-surface-3 disabled:opacity-40",
-								active ? "font-medium text-accent" : "text-subtle hover:text-accent",
+								selected ? "font-medium text-accent" : "text-subtle hover:text-accent",
 							)}
 							disabled={disabled}
 						>
@@ -261,13 +265,16 @@ function ParameterRow({
  *  values only stage changes — each changed row is marked and can be reset
  *  to its default — and one Apply sends them all in a single rebuild. A
  *  rejected or failed Apply keeps the staged values for another try.
- *  Hovering a row shows its guides; "show guide" also frames them. */
+ *  Hovering a row previews its guides, clicking selects them; "show guide"
+ *  also frames them. */
 export default function CalibrationPanel({
 	parameters,
 	disabled,
 	onApply,
-	activeGuide,
-	onSelectGuide,
+	selected,
+	previewed,
+	onSelect,
+	listRef,
 	onShowGuide,
 	hasGuides,
 	footer,
@@ -277,8 +284,11 @@ export default function CalibrationPanel({
 	/** Sends every staged value (null: back to the default); resolves to the
 	 *  per-parameter reasons when Forge rejects them, else null. */
 	onApply: (values: Staged) => Promise<Record<string, string> | null>;
-	activeGuide: string | null;
-	onSelectGuide: (name: string | null) => void;
+	selected: string | null;
+	previewed: string | null;
+	onSelect: (name: string | null) => void;
+	/** The row list, which the workspace's hover intent reads. */
+	listRef: RefObject<HTMLDivElement | null>;
 	onShowGuide: (name: string) => void;
 	hasGuides: (name: string) => boolean;
 	/** Renders under the panel; told whether staged edits await Apply. */
@@ -322,7 +332,7 @@ export default function CalibrationPanel({
 			<h2 className="px-2 pt-1 text-sm font-medium text-muted">Sizes</h2>
 			{/* Bottom padding keeps the last row's selection border clear of the
 			    action bar when scrolled to the end. */}
-			<div className="flex flex-1 flex-col gap-0.5 overflow-y-auto pr-1 pb-2">
+			<div ref={listRef} className="flex flex-1 flex-col gap-0.5 overflow-y-auto pr-1 pb-2">
 				{parameters.length === 0 && (
 					<p className="px-2 text-sm text-subtle">Nothing to adjust on this design.</p>
 				)}
@@ -334,9 +344,10 @@ export default function CalibrationPanel({
 						misfit={misfits[parameter.name]}
 						disabled={disabled}
 						onStage={(edit) => stage(parameter, edit)}
-						active={activeGuide === parameter.name}
+						selected={selected === parameter.name}
+						previewed={previewed === parameter.name}
 						hasGuides={hasGuides(parameter.name)}
-						onSelect={onSelectGuide}
+						onSelect={onSelect}
 						onShowGuideCamera={onShowGuide}
 					/>
 				))}

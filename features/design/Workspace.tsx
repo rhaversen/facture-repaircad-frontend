@@ -29,8 +29,11 @@ import { loadRefinement, storeRefinement } from "@/lib/store";
   (once Forge has finished building it), bootstrapped with the design's
   brief, the planning run's fabrication intent and Forge's step context, and
   remembered in localStorage, so every later visit continues the same
-  conversation. Each forge_instruction it produces is sent straight to this
-  design; while Forge works, the parameters are locked and the chat's
+  conversation, until the assistant has written the repair guidance: its
+  pipeline ends there, so coming back to refine after that starts a new
+  assistant from the model as it is then. Each forge_instruction it
+  produces is sent straight to this design; while Forge works, the
+  parameters are locked and the chat's
   composer is hidden. When a Forge turn finishes, the assistant is sent the
   model's fresh step context, and the chat hides everything up to the latest
   context message: the user sees a fresh conversation while the assistant
@@ -59,8 +62,10 @@ export default function Workspace({
   // ── The design's AfterForge assistant ──
   const [storedId, setStoredId] = useState(() => loadRefinement(designId));
   const refinement = useFlowRun(storedId);
-  // A remembered run the server no longer has is started over.
-  const refinementId = refinement.missing ? null : storedId;
+  // An assistant that wrote the guidance takes no more changes: back on
+  // Refine it is started over, as is a remembered run the server no longer has.
+  const retired = !final && Boolean(refinement.run?.runningDoc?.final_guidance?.trim());
+  const refinementId = refinement.missing || retired ? null : storedId;
   const [refinementError, setRefinementError] = useState("");
   const starting = useRef(false);
   const loaded = design.design !== null;
@@ -107,7 +112,8 @@ export default function Workspace({
 
   const doc = refinement.run?.runningDoc;
   const seenRunId = refinement.run?._id ?? null;
-  const refinementIdle = refinement.run !== null && refinement.run.status !== "running";
+  const refinementIdle =
+    refinement.run !== null && seenRunId === refinementId && refinement.run.status !== "running";
 
   // A finished Forge turn sends the assistant the model as it now is.
   const contextStale = refinementId !== null && turnsDone > contextTurn;
@@ -182,8 +188,6 @@ export default function Workspace({
   const [requesting, setRequesting] = useState(false);
   const [finalError, setFinalError] = useState("");
   async function getFinal() {
-    // The assistant already wrote it on an earlier visit, and its conversation ended there.
-    if (doc?.final_guidance?.trim()) return onFinal();
     setRequesting(true);
     setFinalError("");
     try {

@@ -169,11 +169,11 @@ export function useDesign(designId: string) {
     }
   }, [designId]);
 
-  const send = useCallback(async (message: string) => {
+  const send = useCallback(async (message: string, imageIds: string[] = []) => {
     setError("");
     setRunning(true);
     try {
-      await sendDesignMessage(designId, message);
+      await sendDesignMessage(designId, message, imageIds);
     } catch (err) {
       setRunning(false);
       setError(errorText(err, "Could not start generating the model."));

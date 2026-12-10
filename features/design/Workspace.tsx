@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 
 import CalibrationPanel from "./CalibrationPanel";
@@ -13,12 +13,14 @@ import { useAimedPreview } from "@/hooks/useAimedPreview";
 import { useDesign } from "@/hooks/useDesign";
 import { useFlowRun } from "@/hooks/useFlowRun";
 import { downloadBlob, exportScene } from "@/lib/exportModel";
-import { createRun, fetchMessages, resolvePipelines, sendMessage } from "@/lib/flow";
-import { errorText, fetchStepContext } from "@/lib/forge";
+import { createRun, fetchMessages, photoFilesOf, resolvePipelines, sendMessage } from "@/lib/flow";
+import { errorText, fetchStepContext, FORGE_MAX_IMAGES, uploadImages } from "@/lib/forge";
 import {
   bootstrapMessage,
   guidanceRequest,
   hiddenMessageCount,
+  instructionMessage,
+  instructionPhotoParts,
   modelUpdateMessage,
   viewFiles,
 } from "@/lib/refinement";
@@ -58,7 +60,9 @@ export default function Workspace({
 }) {
   const design = useDesign(designId);
   const { model, running, turnsDone, applying, parameters, send } = design;
-  const busy = running !== false || applying;
+  // An instruction on its way to the design, its photos uploading.
+  const [forwarding, setForwarding] = useState(false);
+  const busy = running !== false || applying || forwarding;
 
   // ── The design's AfterForge assistant ──
   const [storedId, setStoredId] = useState(() => loadRefinement(designId));
@@ -153,9 +157,29 @@ export default function Workspace({
   }, [refinementId, seenRunId, contextStale, contextTurn, hidden]);
   const hiddenCount = hidden?.runId === refinementId ? hidden.count : null;
 
-  // Each new instruction goes to the design once. Whatever instruction the
-  // run already holds when this page first sees it went out on an earlier visit.
+  // Each new instruction goes to the design once, with the photos the user
+  // sent along with the request behind it. Whatever instruction the run
+  // already holds when this page first sees it went out on an earlier visit.
   const instruction = doc?.forge_instruction?.trim() ?? "";
+  const forward = useCallback(
+    async (runId: string, text: string) => {
+      setForwarding(true);
+      try {
+        let imageIds: string[] = [];
+        try {
+          const photos = instructionPhotoParts(await fetchMessages(runId)).slice(-FORGE_MAX_IMAGES);
+          imageIds = await uploadImages(await photoFilesOf(photos));
+        } catch (err) {
+          // The instruction still goes out, without its photos.
+          console.error("Could not attach the request's photos:", err);
+        }
+        await send(instructionMessage(text, imageIds.length), imageIds);
+      } finally {
+        setForwarding(false);
+      }
+    },
+    [send],
+  );
   const applied = useRef<{ runId: string; instruction: string } | null>(null);
   useEffect(() => {
     if (seenRunId === null) return;
@@ -165,8 +189,8 @@ export default function Workspace({
     }
     if (instruction === "" || instruction === applied.current.instruction || busy) return;
     applied.current = { runId: seenRunId, instruction };
-    void send(instruction);
-  }, [seenRunId, instruction, busy, send]);
+    void forward(seenRunId, instruction);
+  }, [seenRunId, instruction, busy, forward]);
 
   // ── Guides ──
   // A clicked parameter's guides stay shown; a hovered one's show instead
@@ -330,8 +354,10 @@ export default function Workspace({
               <span className="cad-spinner size-4 shrink-0 border-2" />
               {running
                 ? "Model generating…"
-                : applying
-                  ? "Applying your change…"
+                : forwarding
+                  ? "Sending your change to the model…"
+                  : applying
+                    ? "Applying your change…"
                   : "Showing the assistant the new model…"}
             </p>
           )}

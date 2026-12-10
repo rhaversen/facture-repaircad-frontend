@@ -1,6 +1,6 @@
 import type { StepContext } from "./forge";
 import { describeMessageContent } from "./messageContent";
-import type { FlowMessage, Parameter } from "./types";
+import type { FlowMessage, MessageContentPart, Parameter } from "./types";
 
 // The first line of every machine-sent context message, so the chat can hide
 // everything up to the latest one.
@@ -114,18 +114,58 @@ function modelSections(parameters: Parameter[], stepContext: StepContext): strin
   ];
 }
 
+const isContextMessage = (message: FlowMessage) =>
+  message.role === "user" &&
+  [SETUP_HEADING, UPDATE_HEADING].some((heading) => describeMessageContent(message.content).startsWith(heading));
+
+const storesInstruction = (message: FlowMessage) =>
+  message.role === "assistant" &&
+  Array.isArray(message.content) &&
+  message.content.some(
+    (part) =>
+      part.type === "tool-call" &&
+      part.toolName === "update_running_doc" &&
+      (part.input as { key?: unknown } | undefined)?.key === "forge_instruction",
+  );
+
 /* How many leading messages the chat hides: everything up to and including
    the latest context message, so each one reads as a fresh conversation
    while the assistant keeps the whole history. */
 export function hiddenMessageCount(messages: FlowMessage[]): number {
-  for (let i = messages.length - 1; i >= 0; i--) {
-    const message = messages[i];
-    if (message.role !== "user") continue;
-    const text = describeMessageContent(message.content);
-    if (text.startsWith(SETUP_HEADING) || text.startsWith(UPDATE_HEADING)) return i + 1;
-  }
-  return 0;
+  return messages.findLastIndex(isContextMessage) + 1;
 }
+
+/* The photos the user sent with the request behind the latest
+   forge_instruction: the photo parts of every user message since the
+   previous request, which ends at the last context message or at an
+   instruction stored before one of those user messages (a turn may store
+   its instruction more than once). In transcript order. */
+export function instructionPhotoParts(messages: FlowMessage[]): MessageContentPart[] {
+  const latest = messages.findLastIndex(storesInstruction);
+  const photos: MessageContentPart[][] = [];
+  let userSeen = false;
+  for (let i = latest - 1; i >= 0; i--) {
+    const message = messages[i];
+    if (isContextMessage(message)) break;
+    if (storesInstruction(message)) {
+      if (userSeen) break;
+      continue;
+    }
+    if (message.role !== "user") continue;
+    userSeen = true;
+    if (Array.isArray(message.content)) {
+      photos.unshift(message.content.filter((part) => part.type === "file" && typeof part.data === "string"));
+    }
+  }
+  return photos.flat();
+}
+
+/** The message that carries an instruction to the design, saying what its
+    attached photos are. */
+export const instructionMessage = (instruction: string, photos: number) =>
+  photos === 0
+    ? instruction
+    : `${instruction}\n\nAttached: ${photos === 1 ? "the photo" : `the ${photos} photos`} the user sent with this request.`;
 
 /** The user accepted the model: ask the run for the final guidance. */
 export function guidanceRequest(parameters: Parameter[]): string {
